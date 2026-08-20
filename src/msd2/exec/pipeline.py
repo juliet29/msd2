@@ -5,6 +5,7 @@ from pathlib import Path
 import polars as pl
 from eppy.runner.run_functions import EnergyPlusRunError
 from loguru import logger
+from matplotlib import pyplot as plt
 from plan2eplus.visuals.simple_plots import make_base_plot
 from polyfix.main.fix_class import PolyfixError, Stage
 from polyfix.main.main_class import PolyFixer
@@ -75,6 +76,7 @@ def build_and_run_energy_model(
         case = layout_to_idf(layout, run_config)
         base_plot = make_base_plot(case, cardinal_expansion_factor=1.1)
         save_mpl_fig(base_plot.fig, up.eplus.fig)
+        plt.close("all")
         case.save_and_run(save=True, run=True, verbose="s")
     return CaseOutcome(int(up.unit_id), "succeeded", "", str(up.eplus.case))
 
@@ -93,7 +95,7 @@ def record_failure(error: Exception, unit_id: int) -> CaseOutcome:
         stage = "RUN"
     else:
         stage = "BUILD"
-    logger.bind(to_console=True, unit_id=unit_id).error(f"failed at {stage}")
+    # logger.bind(to_console=True, unit_id=unit_id).error(f"failed at {stage}")
     return CaseOutcome(unit_id, "failed", stage, str(error))
 
 
@@ -107,7 +109,7 @@ def process_case(up: UnitPaths, config: MSDConfigSchema):
 
 @task(cache=False)
 def summarize_batch(
-    outcomes: list[CaseOutcome], paths: DatasetPaths, batch_ix: int
+    outcomes: list[CaseOutcome], paths: DatasetPaths, batch_ix: int, report_label: str
 ) -> dict:
     units_by_category: dict[str, list[int]] = defaultdict(list)
 
@@ -134,7 +136,7 @@ def summarize_batch(
         "failure_summary": failure_summary,
         "cases_by_category": cases_by_category,
     }
-    write_json(report, paths.root / "batch_reports" / f"bix{batch_ix}.json")
+    write_json(report, paths.root / "batch_reports" / f"{report_label}.json")
     logger.info(pretty_repr(failure_summary))
     logger.info(pretty_repr(cases_by_category))
     return report
@@ -142,7 +144,11 @@ def summarize_batch(
 
 @task(cache=False)
 def process_batch(
-    unit_ids: list[int], paths: DatasetPaths, config: MSDConfigSchema, batch_ix: int
+    unit_ids: list[int],
+    paths: DatasetPaths,
+    config: MSDConfigSchema,
+    batch_ix: int,
+    report_label: str,
 ) -> dict:
     outcomes = [process_case(paths.unit(unit_id), config) for unit_id in unit_ids]
-    return summarize_batch(outcomes, paths, batch_ix)
+    return summarize_batch(outcomes, paths, batch_ix, report_label)

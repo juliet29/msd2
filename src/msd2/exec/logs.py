@@ -1,6 +1,5 @@
 import logging
 from contextlib import contextmanager
-from itertools import takewhile
 from pathlib import Path
 
 from loguru import logger
@@ -13,25 +12,13 @@ FILE_FORMAT = (
 )
 
 
-def summarize_redun_job(message: str) -> str | None:
-    if "msd2." not in message:
-        return None
-    action = "Reject" if message.startswith("***") else message.split()[0]
-    task = message.partition("msd2.")[2].partition("(")[0]
-    after_unit = message.partition("unit_id=")[2].lstrip("'\"")
-    unit = "".join(takewhile(str.isdigit, after_unit))
-    unit_label = f" unit={unit}" if unit else ""
-    return f"{action} {task}{unit_label}"
-
-
-class TrimRedunJobLines(logging.Filter):
+class DropRedunJobLines(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         message = record.getMessage()
-        summary = summarize_redun_job(message)
-        if summary is None:
-            return message.startswith("***") or "Execution duration" in message
-        record.msg = summary
-        record.args = ()
+        if " Job " in message:
+            return False
+        if message.startswith("Start Execution"):
+            return False
         return True
 
 
@@ -44,7 +31,7 @@ def redun_console_logger() -> logging.Logger:
     handler = logging.StreamHandler()
     handler.setFormatter(logging.Formatter("[redun] %(message)s"))
     console.addHandler(handler)
-    console.addFilter(TrimRedunJobLines())
+    console.addFilter(DropRedunJobLines())
     return console
 
 

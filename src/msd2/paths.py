@@ -13,6 +13,7 @@ class TempPaths:
     base = Path(TEMP_PATH)
     test_msd = base / "test_msd"
     test_msd_100 = base / "test_msd_100"
+    completed_0820 = base / "complete_msd_260820"
 
 
 class ProjectPaths:
