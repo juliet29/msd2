@@ -1,4 +1,3 @@
-from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
 
@@ -46,7 +45,7 @@ def drop_balcony_edges(edges: list[Edge]):
     return es
 
 
-@dataclass  ## cant be dataclass anymore.. needs to be a proper classs
+# @dataclass  ## cant be dataclass anymore.. needs to be a proper classs
 class FullLayout:
     def __init__(
         self,
@@ -54,12 +53,13 @@ class FullLayout:
         path_to_angle: Path,
         unit_id: int,
         df: DataFrame[MSDSchema],  # trimmed df
+        goal_direction: CardinalDirections,
     ):
         self.path_to_geom = path_to_geom
         self.path_to_angle = path_to_angle
         self.unit_id = unit_id
         self.df = df
-        self.goal_direction = CardinalDirections.SOUTH
+        self.goal_direction = goal_direction  # CardinalDirections.SOUTH
 
         # TODO: these could potentially all be grouped or
         self.layout = self.make_layout()

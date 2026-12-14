@@ -71,6 +71,7 @@ def build_and_run_energy_model(
             up.process.angle,
             int(up.unit_id),
             MSDSchema.cast(pl.read_parquet(unit_df.path)),
+            config.goal_direction,
         )
         run_config = replace(config, save_loc=up.eplus.case)
         case = layout_to_idf(layout, run_config)

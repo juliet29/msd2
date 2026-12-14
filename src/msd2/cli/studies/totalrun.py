@@ -1,6 +1,7 @@
 import os
 import shutil
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
 
@@ -200,28 +201,32 @@ def quick_shard(
 
 
 @totalrun.command()
-def export_models(dest: Path | None = None):
+def export_models(dest: Path | None = None, workers: int = 16):
     if dest is None:
         dest = ProjectPaths.data.base / f"complete_msd_{date.today():%y%m%d}"
     paths = DatasetPaths(PATH)
     succeeded = read_succeeded_unit_ids(paths)
     make_dir(dest)
 
-    copied = 0
-    missing: list[int] = []
-
-    def copy_unit(unit_id: int) -> None:
-        nonlocal copied
+    def copy_unit(unit_id: int) -> int | None:
         source = paths.eplus_model / str(unit_id)
         if not source.is_dir():
-            missing.append(unit_id)
-            return
+            return unit_id
         shutil.copytree(source, dest / str(unit_id), dirs_exist_ok=True)
-        copied += 1
+        return None
 
-    for unit_id in tqdm(succeeded, desc="exporting models"):
-        copy_unit(unit_id)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(
+            tqdm(
+                pool.map(copy_unit, succeeded),
+                total=len(succeeded),
+                desc="exporting models",
+            )
+        )
 
-    logger.success(f"copied {copied}/{len(succeeded)} succeeded model dirs to {dest}")
+    missing = [unit_id for unit_id in results if unit_id is not None]
+    logger.success(
+        f"copied {len(succeeded) - len(missing)}/{len(succeeded)} model dirs to {dest}"
+    )
     if missing:
         logger.warning(f"{len(missing)} succeeded units had no model dir: {missing}")
