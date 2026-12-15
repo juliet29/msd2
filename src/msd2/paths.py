@@ -4,7 +4,7 @@ import pyprojroot
 
 BASE_PATH = pyprojroot.find_root(pyprojroot.has_dir(".git"))
 
-MSD_CONFIG_PATH = BASE_PATH / "msdconfig/test.yaml"
+MSD_CONFIG_PATH = BASE_PATH / "msdconfig"
 
 TEMP_PATH = "/scratch/users/jnwagwu/msd2"
 

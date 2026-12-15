@@ -4,7 +4,7 @@ from typing import NamedTuple
 import polars as pl
 from dataframely import DataFrame
 from polyfix.geometry.layout import Layout
-from polyfix.geometry.vectors import CardinalDirections
+from polyfix.geometry.vectors import Direction
 from polyfix.main.main_class import read_layout_from_path
 
 from msd2.geom.create import df_unit_to_room_data, make_connection_data
@@ -53,7 +53,7 @@ class FullLayout:
         path_to_angle: Path,
         unit_id: int,
         df: DataFrame[MSDSchema],  # trimmed df
-        goal_direction: CardinalDirections,
+        goal_direction: Direction,
     ):
         self.path_to_geom = path_to_geom
         self.path_to_angle = path_to_angle

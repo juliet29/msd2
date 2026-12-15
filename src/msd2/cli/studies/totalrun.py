@@ -4,6 +4,7 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
+from typing import Literal
 
 from cyclopts import App
 from loguru import logger
@@ -12,36 +13,61 @@ from tqdm import tqdm
 from utils4plans.io import make_dir, read_json, write_json
 
 from msd2.config import MSDConfig
+from msd2.ep2.full_layout import FullLayout
+from msd2.ep2.viz import VisualizeFullLayout
 from msd2.exec.execution import run_batch
 from msd2.exec.pipeline import CATEGORY_ORDER
-from msd2.exec.pipeline_quick import process_batch_quick, read_succeeded_unit_ids
+from msd2.exec.pipeline_quick import read_succeeded_unit_ids
 from msd2.paths import MSD_CONFIG_PATH, ProjectPaths
+from msd2.readin.access import PartitionedDataFrame
 from msd2.run.dataset import DataLoader, Dataset
 from msd2.run.dataset_paths import DatasetPaths
 
 totalrun = App("tr")
 
 PATH = ProjectPaths.data.test_msd
-SUMMER_CONFIG_PATH = MSD_CONFIG_PATH.parent / "summer.yaml"
-BATCH_SIZE = 10
+BATCH_SIZE = 16
 WORKERS = os.cpu_count() or 4
+
+ConfigNames = Literal["east", "south", "test", "test_east"]
+
+
+def load_config(name: ConfigNames):
+    d: dict[ConfigNames, Path] = {
+        "east": MSD_CONFIG_PATH / "east.yaml",
+        "south": MSD_CONFIG_PATH / "south.yaml",
+        "test": MSD_CONFIG_PATH / "test.yaml",
+        "test_east": MSD_CONFIG_PATH / "test_east.yaml",
+    }
+    return MSDConfig(d[name]).config
 
 
 @totalrun.command()
-def preprocess(n: int | None = None):
-    shutil.rmtree(PATH, ignore_errors=True)
-    make_dir(PATH)
-    dataset = Dataset(PATH)
+def preprocess(
+    n: int | None = None, cname: ConfigNames = "test", write_units: bool = True
+):
+    config = load_config(cname)
+    loc = config.save_loc
 
-    artifacts_path = ProjectPaths.data.base / "unit_ids.csv"
+    shutil.rmtree(loc, ignore_errors=True)
+    make_dir(loc)
+    dataset = Dataset(loc)
+    if write_units:
+        artifacts_path = None
+    else:
+        artifacts_path = loc / "unit_ids.csv"
+
     dataset.downselect(artifacts_path, n=n)
 
     dataset.pre_process()
 
 
 @totalrun.command()
-def clrp():
-    dp = DatasetPaths(PATH)
+def clrp(cname: ConfigNames = "test"):
+
+    config = load_config(cname)
+    loc = config.save_loc
+    dp = DatasetPaths(loc)
     shutil.rmtree(dp.processed, ignore_errors=True)
     shutil.rmtree(dp.redun_db.parent, ignore_errors=True)
     shutil.rmtree(dp.root / "batch_reports", ignore_errors=True)
@@ -49,17 +75,20 @@ def clrp():
 
 
 @totalrun.command()
-def run(workers: int = WORKERS):
-    loader = DataLoader(Dataset(PATH), BATCH_SIZE)
+def run(
+    workers: int = WORKERS, cname: ConfigNames = "test", batch_size: int = BATCH_SIZE
+):
+    config = load_config(cname)
+    loc = config.save_loc
+    loader = DataLoader(Dataset(loc), batch_size)
     n_batches = len(loader)
-    config = MSDConfig(MSD_CONFIG_PATH).config
     divider = "=" * 70
     total_succeeded = 0
     total_run = 0
 
     for batch_ix in range(n_batches):
         unit_ids = loader.get_batch_by_ix(batch_ix)
-        summary = run_batch(unit_ids, PATH, config, batch_ix, workers)
+        summary = run_batch(unit_ids, loc, config, batch_ix, workers)
 
         logger.info(pretty_repr(summary["cases_by_category"]))
         logger.info(pretty_repr(summary["failure_summary"]))
@@ -76,46 +105,14 @@ def run(workers: int = WORKERS):
 
 
 @totalrun.command()
-def run_shard(shard: int, n_shards: int, workers: int = WORKERS, BATCH_SIZE: int = 50):
-    shard_ids = Dataset(PATH).true_ids[shard::n_shards]
-    config = MSDConfig(MSD_CONFIG_PATH).config
-    shard_db = DatasetPaths(PATH).redun_db.parent / f"shard{shard}.db"
-    batches = [
-        shard_ids[i : i + BATCH_SIZE] for i in range(0, len(shard_ids), BATCH_SIZE)
-    ]
-
-    total_succeeded = 0
-    total_run = 0
-
-    def run_and_log(batch_ix: int, batch: list[int]) -> None:
-        nonlocal total_succeeded, total_run
-        try:
-            summary = run_batch(
-                batch,
-                PATH,
-                config,
-                batch_ix,
-                workers,
-                redun_db=shard_db,
-                report_label=f"shard{shard}_bix{batch_ix}",
-            )
-        except Exception as error:
-            logger.error(f"[shard {shard}] batch {batch_ix} failed: {error!r}; continuing")
-            return
-        total_succeeded += len(summary["succeeded"])
-        total_run += summary["n_cases"]
-        logger.success(
-            f"[shard {shard}] {batch_ix + 1}/{len(batches)} batches | "
-            f"{total_succeeded}/{total_run} cases succeeded"
-        )
-
-    for batch_ix, batch in enumerate(batches):
-        run_and_log(batch_ix, batch)
-
-
-@totalrun.command()
-def merge(pattern: str = "shard*_bix*.json", out_name: str = "merged.json"):
-    report_dir = DatasetPaths(PATH).root / "batch_reports"
+def merge(
+    pattern: str = "bix*.json",
+    out_name: str = "merged.json",
+    cname: ConfigNames = "test",
+):
+    config = load_config(cname)
+    loc = config.save_loc
+    report_dir = DatasetPaths(loc).root / "batch_reports"
     reports = sorted(report_dir.glob(pattern))
 
     units_by_category: dict[str, list[int]] = defaultdict(list)
@@ -143,68 +140,100 @@ def merge(pattern: str = "shard*_bix*.json", out_name: str = "merged.json"):
 
 
 @totalrun.command()
-def quick(
-    config_path: Path = SUMMER_CONFIG_PATH, workers: int = WORKERS, batch_size: int = 50
+def viz_model(
+    case: int = 4969,
+    cname: ConfigNames = "test",
 ):
-    paths = DatasetPaths(PATH)
-    succeeded = read_succeeded_unit_ids(paths)
-    config = MSDConfig(config_path).config
-    quick_db = paths.redun_db.parent / "quick.db"
-    batches = [
-        succeeded[i : i + batch_size] for i in range(0, len(succeeded), batch_size)
-    ]
 
-    logger.info(
-        f"quick re-run: {len(succeeded)} succeeded units, config={config_path}, "
-        f"{len(batches)} batches"
+    import matplotlib
+
+    matplotlib.use("module://matplotlib-backend-kitty")
+    import matplotlib.pyplot as plt
+
+    config = load_config(cname)
+    loc = config.save_loc
+
+    ds = Dataset(loc)
+    df = PartitionedDataFrame().get_unit_df(case)
+    assert df is not None
+
+    fl = FullLayout(
+        ds.paths.unit(case).process.reconciled,
+        ds.paths.unit(case).process.angle,
+        case,
+        df,
+        goal_direction=config.goal_direction,
     )
-    for batch_ix, batch in enumerate(batches):
-        run_batch(
-            batch,
-            PATH,
-            config,
-            batch_ix,
-            workers,
-            redun_db=quick_db,
-            report_label=f"quick_bix{batch_ix}",
-            batch_task=process_batch_quick,
-        )
+    viz = VisualizeFullLayout(fl)
+    viz.make_plot()
+    plt.show()
+
+
+# @totalrun.command()
+# def quick(cname: ConfigNames = "test", workers: int = WORKERS, batch_size: int = 50):
+#     paths = DatasetPaths(PATH)
+#     succeeded = read_succeeded_unit_ids(paths)
+#     config = MSDConfig(cname).config
+#     quick_db = paths.redun_db.parent / "quick.db"
+#     batches = [
+#         succeeded[i : i + batch_size] for i in range(0, len(succeeded), batch_size)
+#     ]
+#
+#     logger.info(
+#         f"quick re-run: {len(succeeded)} succeeded units, config={cname}, "
+#         f"{len(batches)} batches"
+#     )
+#     for batch_ix, batch in enumerate(batches):
+#         run_batch(
+#             batch,
+#             PATH,
+#             config,
+#             batch_ix,
+#             workers,
+#             redun_db=quick_db,
+#             report_label=f"quick_bix{batch_ix}",
+#             batch_task=process_batch_quick,
+#         )
+
+
+# @totalrun.command()
+# def quick_shard(
+#     shard: int,
+#     n_shards: int,
+#     cname: Path = SUMMER_CONFIG_PATH,
+#     workers: int = WORKERS,
+#     batch_size: int = 50,
+# ):
+#     paths = DatasetPaths(PATH)
+#     shard_ids = read_succeeded_unit_ids(paths)[shard::n_shards]
+#     config = MSDConfig(cname).config
+#     quick_db = paths.redun_db.parent / f"quick_shard{shard}.db"
+#     batches = [
+#         shard_ids[i : i + batch_size] for i in range(0, len(shard_ids), batch_size)
+#     ]
+#
+#     for batch_ix, batch in enumerate(batches):
+#         run_batch(
+#             batch,
+#             PATH,
+#             config,
+#             batch_ix,
+#             workers,
+#             redun_db=quick_db,
+#             report_label=f"quick_s{shard}_bix{batch_ix}",
+#             batch_task=process_batch_quick,
+#         )
 
 
 @totalrun.command()
-def quick_shard(
-    shard: int,
-    n_shards: int,
-    config_path: Path = SUMMER_CONFIG_PATH,
-    workers: int = WORKERS,
-    batch_size: int = 50,
+def export_models(
+    dest: Path | None = None, workers: int = 16, cname: ConfigNames = "test"
 ):
-    paths = DatasetPaths(PATH)
-    shard_ids = read_succeeded_unit_ids(paths)[shard::n_shards]
-    config = MSDConfig(config_path).config
-    quick_db = paths.redun_db.parent / f"quick_shard{shard}.db"
-    batches = [
-        shard_ids[i : i + batch_size] for i in range(0, len(shard_ids), batch_size)
-    ]
-
-    for batch_ix, batch in enumerate(batches):
-        run_batch(
-            batch,
-            PATH,
-            config,
-            batch_ix,
-            workers,
-            redun_db=quick_db,
-            report_label=f"quick_s{shard}_bix{batch_ix}",
-            batch_task=process_batch_quick,
-        )
-
-
-@totalrun.command()
-def export_models(dest: Path | None = None, workers: int = 16):
+    config = load_config(cname)
+    loc = config.save_loc
     if dest is None:
-        dest = ProjectPaths.data.base / f"complete_msd_{date.today():%y%m%d}"
-    paths = DatasetPaths(PATH)
+        dest = ProjectPaths.data.base / f"{loc.name}_complete_msd_{date.today():%y%m%d}"
+    paths = DatasetPaths(loc)
     succeeded = read_succeeded_unit_ids(paths)
     make_dir(dest)
 
@@ -230,3 +259,54 @@ def export_models(dest: Path | None = None, workers: int = 16):
     )
     if missing:
         logger.warning(f"{len(missing)} succeeded units had no model dir: {missing}")
+
+
+@totalrun.command()
+def run_shard(
+    shard: int,
+    n_shards: int,
+    cname: ConfigNames = "test",
+    workers: int = WORKERS,
+    batch_size: int = 50,
+):
+    config = load_config(cname)
+    loc = config.save_loc
+    shard_ids = Dataset(loc).true_ids[shard::n_shards]
+    shard_db = DatasetPaths(loc).redun_db.parent / f"shard{shard}.db"
+    batches = [
+        shard_ids[i : i + batch_size] for i in range(0, len(shard_ids), batch_size)
+    ]
+
+    total_succeeded = 0
+    total_run = 0
+
+    def run_and_log(batch_ix: int, batch: list[int]) -> None:
+        nonlocal total_succeeded, total_run
+        try:
+            summary = run_batch(
+                batch,
+                loc,
+                config,
+                batch_ix,
+                workers,
+                redun_db=shard_db,
+                report_label=f"shard{shard}_bix{batch_ix}",
+            )
+        except Exception as error:
+            logger.error(
+                f"[shard {shard}] batch {batch_ix} failed: {error!r}; continuing"
+            )
+            return
+        total_succeeded += len(summary["succeeded"])
+        total_run += summary["n_cases"]
+        logger.success(
+            f"[shard {shard}] {batch_ix + 1}/{len(batches)} batches | "
+            f"{total_succeeded}/{total_run} cases succeeded"
+        )
+
+    logger.info(
+        f"[shard {shard}/{n_shards}] {len(shard_ids)} units, {len(batches)} batches, "
+        f"config={cname}, db={shard_db.name}"
+    )
+    for batch_ix, batch in enumerate(batches):
+        run_and_log(batch_ix, batch)

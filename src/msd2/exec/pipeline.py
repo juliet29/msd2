@@ -5,14 +5,11 @@ from pathlib import Path
 import polars as pl
 from eppy.runner.run_functions import EnergyPlusRunError
 from loguru import logger
-from matplotlib import pyplot as plt
-from plan2eplus.visuals.simple_plots import make_base_plot
 from polyfix.main.fix_class import PolyfixError, Stage
 from polyfix.main.main_class import PolyFixer
 from redun import File, catch, task
 from rich.pretty import pretty_repr
 from utils4plans.io import write_json
-from utils4plans.io.extras.figures import save_mpl_fig
 
 from msd2.config import MSDConfigSchema
 from msd2.ep2.full_layout import FullLayout
@@ -75,9 +72,9 @@ def build_and_run_energy_model(
         )
         run_config = replace(config, save_loc=up.eplus.case)
         case = layout_to_idf(layout, run_config)
-        base_plot = make_base_plot(case, cardinal_expansion_factor=1.1)
-        save_mpl_fig(base_plot.fig, up.eplus.fig)
-        plt.close("all")
+        # base_plot = make_base_plot(case, cardinal_expansion_factor=1.1)
+        # save_mpl_fig(base_plot.fig, up.eplus.fig)
+        # plt.close("all")
         case.save_and_run(save=True, run=True, verbose="s")
     return CaseOutcome(int(up.unit_id), "succeeded", "", str(up.eplus.case))
 

@@ -17,8 +17,19 @@ class MSDConfigSchema:
     room_height: int  # meters
     weather_file: Path
     analysis_period: AnalysisPeriod
-    save_loc: Path
-    goal_direction: CardinalDirections
+    save_loc: Path  # TODO: seems like this gets overriden bey something..
+    drn: str  # DirectionNames
+
+    @property
+    def goal_direction(self):
+        cd = CardinalDirections
+        d = {
+            "north": cd.NORTH,
+            "south": cd.SOUTH,
+            "east": cd.EAST,
+            "west": cd.WEST,
+        }
+        return d[self.drn.lower()]
 
 
 @dataclass

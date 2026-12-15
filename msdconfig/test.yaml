@@ -1,5 +1,5 @@
 room_height: 3 # m
-weather_file: "/home/groups/risheej/jnwagwu/fpopt/msd2/static/_01_inputs/local_ep_files/WeatherData/USA_CA_San.Francisco.Intl.AP.724940_TMY3.epw"
+weather_file: "/home/groups/risheej/jnwagwu/fpopt/msd2/static/_01_inputs/weather/CA_PALO-ALTO-AP_724937_23.EPW"
 
 analysis_period:
   name: "testing"
@@ -8,4 +8,6 @@ analysis_period:
   end_month: 6
   end_day: 3
 
-save_loc: ""
+drn: "south"
+
+save_loc: "/scratch/users/jnwagwu/msd2/test"

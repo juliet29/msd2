@@ -1,0 +1,13 @@
+room_height: 3 # m
+weather_file: "/home/groups/risheej/jnwagwu/fpopt/msd2/static/_01_inputs/weather/CA_PALO-ALTO-AP_724937_23.EPW"
+
+analysis_period:
+  name: "testing"
+  st_month: 6
+  st_day: 1
+  end_month: 6
+  end_day: 3
+
+drn: "east"
+
+save_loc: "/scratch/users/jnwagwu/msd2/test_east"

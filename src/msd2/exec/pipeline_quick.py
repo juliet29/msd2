@@ -19,7 +19,7 @@ redun_namespace = "msd2"
 def read_succeeded_unit_ids(paths: DatasetPaths) -> list[int]:
     report_dir = paths.root / "batch_reports"
     succeeded: list[int] = []
-    for report_path in sorted(report_dir.glob("shard*_bix*.json")):
+    for report_path in sorted(report_dir.glob("bix*.json")):
         succeeded.extend(read_json(report_path)["succeeded"])
     return sorted(succeeded)
 
