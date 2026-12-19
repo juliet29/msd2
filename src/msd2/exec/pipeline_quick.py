@@ -16,10 +16,11 @@ from msd2.run.dataset_paths import DatasetPaths, UnitPaths
 redun_namespace = "msd2"
 
 
-def read_succeeded_unit_ids(paths: DatasetPaths) -> list[int]:
+def read_succeeded_unit_ids(paths: DatasetPaths, shards: bool = False) -> list[int]:
     report_dir = paths.root / "batch_reports"
+    pattern = "shard*_bix*.json" if shards else "bix*.json"
     succeeded: list[int] = []
-    for report_path in sorted(report_dir.glob("bix*.json")):
+    for report_path in sorted(report_dir.glob(pattern)):
         succeeded.extend(read_json(report_path)["succeeded"])
     return sorted(succeeded)
 

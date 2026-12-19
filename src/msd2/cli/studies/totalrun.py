@@ -106,14 +106,16 @@ def run(
 
 @totalrun.command()
 def merge(
-    pattern: str = "bix*.json",
+    shards: bool = False,
+    pattern: str | None = None,
     out_name: str = "merged.json",
     cname: ConfigNames = "test",
 ):
     config = load_config(cname)
     loc = config.save_loc
     report_dir = DatasetPaths(loc).root / "batch_reports"
-    reports = sorted(report_dir.glob(pattern))
+    glob_pattern = pattern or ("shard*_bix*.json" if shards else "bix*.json")
+    reports = sorted(report_dir.glob(glob_pattern))
 
     units_by_category: dict[str, list[int]] = defaultdict(list)
     for report_path in reports:
@@ -135,7 +137,7 @@ def merge(
     )
     logger.info(pretty_repr(summary))
     logger.success(
-        f"{succeeded}/{total} cases succeeded across {len(reports)} batches ({pattern})"
+        f"{succeeded}/{total} cases succeeded across {len(reports)} batches ({glob_pattern})"
     )
 
 
@@ -227,14 +229,17 @@ def viz_model(
 
 @totalrun.command()
 def export_models(
-    dest: Path | None = None, workers: int = 16, cname: ConfigNames = "test"
+    dest: Path | None = None,
+    workers: int = 16,
+    shards: bool = False,
+    cname: ConfigNames = "test",
 ):
     config = load_config(cname)
     loc = config.save_loc
     if dest is None:
         dest = ProjectPaths.data.base / f"{loc.name}_complete_msd_{date.today():%y%m%d}"
     paths = DatasetPaths(loc)
-    succeeded = read_succeeded_unit_ids(paths)
+    succeeded = read_succeeded_unit_ids(paths, shards=shards)
     make_dir(dest)
 
     def copy_unit(unit_id: int) -> int | None:
